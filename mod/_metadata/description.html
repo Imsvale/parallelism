@@ -17,6 +17,8 @@
   <li>Straight and curved roads alike</li>
   <li>Level crossings (parallel across parallel)</li>
   <li>Spacing between the parallels, measured between edges or centers (toggleable)</li>
+  <li><b>New:</b> Central gap.</li>
+  <li>Direction: Split one-way road directions half and half.</li>
   <li>Wireframe overlay to visualize <a href="https://en.wikipedia.org/wiki/Vertex_(geometry)">nodes</a> and <a href="https://en.wikipedia.org/wiki/Edge_(geometry)">edges</a> for advanced users</li>
   <li>Setting to hide Parallelism's build preview (see Mod Compatibility: Auto Bridges)</li>
 </ul>
@@ -29,7 +31,7 @@
 
 <p>Who knows, maybe the devs are already working on it, but couldn't iron out all the kinks in time for release.</p>
 
-<p><b>Level crossings:</b> For track crossing parallel roads, a certain amount of space is needed to place the barriers/signs between each road, which puts a lower limit on the road spacing that can be used. This is true even for a single track (nothing to do with the mod). The required road spacing increases as the track gets further from going straight across the road (i.e. angle between road and track decreases).</p>
+<p><b>Level crossings:</b> For track crossing parallel roads, a certain amount of space is needed to place the barriers/signs <i>between each road</i>, which puts a lower limit on the road spacing that can be used. This is true even for a single track (nothing to do with the mod). The required road spacing increases as the track gets further from going straight across the road (i.e. angle between road and track decreases).</p>
 
 <p><b>Geometry:</b> Certain geometries are simply impossible without loosening restrictions – things you're trying to keep true. Those restrictions can be:</p>
 
@@ -46,10 +48,14 @@
 <h3>Mod Compatibility</h3>
 
 <ul>
-  <li><b>Auto Bridges:</b> Works together with a limitation – while dragging, only one of the two previews can show. Because of how the mods are structured, Parallelism's preview is the one that ends up showing. If you'd rather see the bridges, tick Hide Parallelism's build preview in the mod settings. The wireframe can still be used to see the parallels. Hiding the preview does not affect what gets built.</li>
+  <li><b>Auto Bridges:</b> Works together with a limitation – while dragging, only one of the two previews can show. Because of how the mods are structured, Parallelism's preview is the one that ends up showing. If you'd rather see the bridges, tick <i>Hide Parallelism's build preview</i> in the mod settings. The wireframe can still be used to see the parallels. Hiding the preview does not affect what gets built.</li>
 </ul>
 
 <p>Auto Bridges also only builds bridges within a certain radius (100 m) of the primary road being built. Parallelism can potentially act much wider, so you would end up with bridges nearest the primary, and no bridges on the rest. It's also sensitive to the spacing, especially with tracks. If you get no bridges, try increasing the spacing a bit. At 20 m spacing, 9 parallel roads (C) only get bridges on the 5 central roads, while at 4 m spacing all 9 get bridges. Tracks are more temperamental still.</p>
+
+<h3>Changelog</h3>
+
+<p><a href="https://github.com/Imsvale/parallelism/blob/main/CHANGELOG.md">See what's changed</a>.</p>
 
 <h3>Known issues</h3>
 
