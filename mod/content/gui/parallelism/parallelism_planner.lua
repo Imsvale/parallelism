@@ -1006,6 +1006,14 @@ local function parallelDistance(roadTemplate, spacing)
 	return width + math.max(0, spacing)
 end
 
+-- The bundle the toolbar settings ask for: its layout (geometry.layout; the central gap
+-- in meters on top of the spacing), the offsets of the parallels, and options.reverse for
+-- them (with the Direction setting Opposite, the half the drawn road is not in).
+local function bundleOf(count, side, roadTemplate, spacing, gap, reverse)
+	local layout = geometry.layout(count, side, parallelDistance(roadTemplate, spacing), math.max(0, gap or 0))
+	return layout, geometry.layoutOffsets(layout), (reverse and geometry.farHalf(layout)) or false
+end
+
 local function formatRadius(r)
 	return string.format("%.1f", r)
 end
@@ -1385,8 +1393,11 @@ end
 -- tables first: nodes, offset edges, cuts where offset edges cross existing tracks
 -- and splits of existing edges. Returns the proposal and stats for the log; with
 -- planOnly just nil and the stats, e.g. to check a drag before it is built.
--- options.reverse: the extra edges run against the drawn ones (the other carriageway of
--- a split highway: a one-way road's lanes run along its edge).
+-- options.reverse: which extra edges run against the drawn ones (the other carriageway of
+-- a split highway: a one-way road's lanes run along its edge): true for all of them, or a
+-- half of the bundle (geometry.farHalf) for those in it.
+-- options.layout: the bundle the offsets come from (geometry.layout), for continuing an
+-- existing bundle with the drawn track in another slot.
 -- The road running straight through a node (two of its edges in line, the drawn ones and
 -- accept(c) false left out): those two edges, and the leaving directions of the others.
 -- nil if no two run on through.
@@ -1456,6 +1467,20 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 		for __, offset in ipairs(offsets) do
 			step = math.min(step, math.abs(offset))
 		end
+		-- (the drawn track next to the central gap: its nearest neighbor is across it)
+		local p = options.layout and options.layout.positions or {}
+		for i = 2, #p do
+			step = math.min(step, p[i] - p[i - 1])
+		end
+	end
+	-- which offsets run against the drawn ones (options.reverse); a half moves with the
+	-- drawn track's slot when an existing bundle is continued (below)
+	local reverseHalf = type(options.reverse) == "table" and options.reverse or nil
+	local function reverses(offset)
+		if reverseHalf then
+			return geometry.inHalf(reverseHalf, offset)
+		end
+		return options.reverse == true
 	end
 	local looseEndRadius = math.min(MIN_PIECE_LENGTH * 1.5, LOOSE_END_SHARE * step)
 	geometry.fastIntersections = shared.PERF_MEASURES
@@ -1530,13 +1555,25 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 	end
 
 	-- A drag from (or to) the end of a road of an existing bundle other than where the
-	-- drawn one would be (an outer road): the bundle's other roads end beside it at whole
-	-- steps to either side. The parallels go where they continue those loose ends, the
-	-- arrangement that continues the most; the Side setting decides only when none
-	-- continues more than it (2026-10-05: a drag from an outer road put the new parallels
-	-- beside or into the old bundle).
+	-- drawn one would be (an outer road): the bundle's other roads end beside it, as the
+	-- layout has them from the drawn one's slot. The parallels go where they continue those
+	-- loose ends: the layout with the drawn road in the slot that continues the most; the
+	-- Side setting decides only when none continues more than it (2026-10-05: a drag from an
+	-- outer road put the new parallels beside or into the old bundle).
 	if not options.step and #offsets > 0 and step < math.huge then
 		local count = #offsets + 1
+		-- (no layout given: evenly spaced)
+		local layout = options.layout
+		if layout == nil then
+			layout = { positions = {}, split = count }
+			for i = 1, count do
+				layout.positions[i] = (i - 1) * step
+			end
+		end
+		-- an offset as a key, for comparing offsets worked out from different slots
+		local function keyOf(o)
+			return string.format("%.2f", o)
+		end
 		local continued = {}
 		local drawnSet = {}
 		for __, d in ipairs(drawn) do
@@ -1567,13 +1604,19 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 			if own == nil then
 				return
 			end
-			for k = -(count - 1), count - 1 do
-				if k ~= 0 then
-					local p = geometry.offsetPoint(position, tangent, k * step)
-					local found = p and findLooseEnd(p, looseEndRadius)
-					local dir = found and looseEndDirection(found.entity)
-					if dir and geometry.angleBetween(dir, own) < 1 then
-						continued[k] = true
+			-- every offset some slot of the layout puts a road at
+			local tried = {}
+			for s = 1, count do
+				for __, o in ipairs(geometry.layoutOffsets(layout, s)) do
+					local key = keyOf(o)
+					if not tried[key] then
+						tried[key] = true
+						local p = geometry.offsetPoint(position, tangent, o)
+						local found = p and findLooseEnd(p, looseEndRadius)
+						local dir = found and looseEndDirection(found.entity)
+						if dir and geometry.angleBetween(dir, own) < 1 then
+							continued[key] = true
+						end
 					end
 				end
 			end
@@ -1584,33 +1627,26 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 			local function score(set)
 				local n = 0
 				for __, o in ipairs(set) do
-					if continued[math.floor(o / step + 0.5)] then
+					if continued[keyOf(o)] then
 						n = n + 1
 					end
 				end
 				return n
 			end
-			local best, bestScore = nil, score(offsets)
-			for first = -(count - 1), 0 do
-				local set = {}
-				for j = first, first + count - 1 do
-					if j ~= 0 then
-						set[#set + 1] = j * step
-					end
-				end
+			local best, bestSlot, bestScore = nil, nil, score(offsets)
+			-- (from the rightmost slot, the drawn road with all the others to its left)
+			for s = count, 1, -1 do
+				local set = geometry.layoutOffsets(layout, s)
 				local sc = score(set)
 				if sc > bestScore then
-					best, bestScore = set, sc
+					best, bestSlot, bestScore = set, s, sc
 				end
 			end
 			if best then
-				-- nearest first, as geometry.offsets: each may continue the one before it
-				table.sort(best, function(x, y)
-					if math.abs(x) ~= math.abs(y) then
-						return math.abs(x) < math.abs(y)
-					end
-					return x > y
-				end)
+				-- (geometry.layoutOffsets: nearest first, each may continue the one before it)
+				if reverseHalf and options.layout then
+					reverseHalf = geometry.farHalf(options.layout, bestSlot)
+				end
 				local listed = {}
 				for __, o in ipairs(best) do
 					listed[#listed + 1] = string.format("%.1f", o)
@@ -1689,8 +1725,12 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 	timing.firstTrack = clockMs()
 	-- junctions our parallels continue from, one parallel each (see junctionOfOurs)
 	local adoptedJunctions = {}
+	-- our nodes and edges of a parallel running against the drawn one (options.reverse)
+	local reversedNodes = {}
 	for __, offset in ipairs(offsets) do
 		timing.trackStart = clockMs()
+		-- (by the offset asked for: continuing a junction of ours may move it, below)
+		local reversedTrack = reverses(offset)
 		-- node of the drawn track -> its counterpart on the offset track
 		local nodes = {}
 		-- new nodes in the middle of the offset track, which may be dropped
@@ -2270,6 +2310,7 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 				if not anchorCuts[node.entity] then
 					-- gets the node config the builder made for the drawn node
 					mirrorOf[node.entity] = entity
+					reversedNodes[node.entity] = reversedTrack or nil
 				end
 				-- dev aid: how each end of the run was placed
 				if logging and useCount[entity] == 1 then
@@ -2485,6 +2526,7 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 								edge = { p0 = atStart and x or far, p1 = atStart and far or x, t0 = straight, t1 = straight },
 								props = props,
 								cuts = {},
+								reversed = reversedTrack,
 							}
 							if atStart then
 								startNode = mid
@@ -2519,6 +2561,7 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 						props = props,
 						cuts = {},
 						transition = transition,
+						reversed = reversedTrack,
 					}
 				end
 				-- a switch reaches as far along the base track as its branch takes to clear it
@@ -2962,8 +3005,8 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 		local function reversed(oe)
 			return { node0 = oe.node1, node1 = oe.node0, edge = geometry.reverse(oe.edge), props = oe.props, cuts = oe.cuts }
 		end
-		if options.reverse then
-			for i, oe in ipairs(offsetEdges) do
+		for i, oe in ipairs(offsetEdges) do
+			if oe.reversed then
 				offsetEdges[i] = reversed(oe)
 			end
 		end
@@ -4055,7 +4098,7 @@ local function makeProposalIn(drawn, offsets, log, planOnly, options)
 						map[f.entity] = to[best].entity
 					end
 				end
-				addConfig(node, src, map, options.reverse)
+				addConfig(node, src, map, reversedNodes[node])
 			end
 		end
 
@@ -4398,6 +4441,7 @@ planner.roadWidth = roadWidth
 planner.widthOf = widthOf
 planner.defaultGap = defaultGap
 planner.parallelDistance = parallelDistance
+planner.bundleOf = bundleOf
 planner.formatRadius = formatRadius
 planner.collectDrawnSegments = collectDrawnSegments
 planner.isApplied = isApplied

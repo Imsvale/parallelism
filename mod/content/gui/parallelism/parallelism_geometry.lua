@@ -941,35 +941,75 @@ function geometry.checkPlan(plan, tolerance, corners)
 	return problems, points
 end
 
--- Signed offsets (positive = right of build direction) of the additional tracks.
--- side: 1 = left, 2 = center-left, 3 = center-right, 4 = right. With a center side the
--- drawn track stays in the middle; for an even count the odd one out goes to the left
--- (center-left) or the right (center-right).
-function geometry.offsets(count, side, distance)
-	local result = {}
-	if side == 2 or side == 3 then
-		local right = side == 3 and math.floor(count / 2) or count - 1 - math.floor(count / 2)
-		local left = count - 1 - right
-		for i = 1, right do
-			result[#result + 1] = i * distance
-		end
-		for i = 1, left do
-			result[#result + 1] = -i * distance
-		end
-		-- nearest first, each track may anchor on the one before it
-		table.sort(result, function(a, b)
-			if math.abs(a) ~= math.abs(b) then
-				return math.abs(a) < math.abs(b)
-			end
-			return a > b
-		end)
+-- The bundle across, left to right (seen in build direction): count tracks distance apart,
+-- in two halves with gap more between them (the central gap). side: 1 = left, 2 =
+-- center-left, 3 = center-right, 4 = right; it says where the drawn track goes and which
+-- half gets the extra one of an odd count (left for 1 and 2). Left or right, the drawn
+-- track is the outermost; with a center side it stays in the middle, next to the gap (for
+-- an even count the odd one out of the others goes to the left with center-left, to the
+-- right with center-right).
+-- Returns { positions = { 0, ... } (left to right), drawn = the drawn track's slot,
+-- split = the slots of the left half (1 to split) }.
+function geometry.layout(count, side, distance, gap)
+	local leftLeaning = side == 1 or side == 2
+	local split = leftLeaning and math.ceil(count / 2) or math.floor(count / 2)
+	local positions = {}
+	for i = 1, count do
+		positions[i] = (i - 1) * distance + (i > split and (gap or 0) or 0)
+	end
+	local drawn
+	if side == 1 then
+		drawn = count
+	elseif side == 2 then
+		drawn = math.floor(count / 2) + 1
+	elseif side == 3 then
+		drawn = count - math.floor(count / 2)
 	else
-		local sign = side == 1 and -1 or 1
-		for i = 1, count - 1 do
-			result[#result + 1] = sign * i * distance
+		drawn = 1
+	end
+	return { positions = positions, drawn = drawn, split = split }
+end
+
+-- Signed offsets (positive = right of build direction) of the other tracks of a layout,
+-- with the drawn one in slot (default: the layout's), nearest first: each track may anchor
+-- on the one before it.
+function geometry.layoutOffsets(layout, slot)
+	slot = slot or layout.drawn
+	local result = {}
+	for i, p in ipairs(layout.positions) do
+		if i ~= slot then
+			result[#result + 1] = p - layout.positions[slot]
 		end
 	end
+	table.sort(result, function(a, b)
+		if math.abs(a) ~= math.abs(b) then
+			return math.abs(a) < math.abs(b)
+		end
+		return a > b
+	end)
 	return result
+end
+
+-- The half of a layout the drawn track (in slot, default the layout's) is not in, as
+-- offsets: those with (offset - at) * sign > 0. Roads there run the other way with the
+-- Direction setting Opposite. nil without two halves.
+function geometry.farHalf(layout, slot)
+	slot = slot or layout.drawn
+	local p = layout.positions
+	if layout.split < 1 or layout.split >= #p then
+		return nil
+	end
+	return { at = (p[layout.split] + p[layout.split + 1]) / 2 - p[slot], sign = slot <= layout.split and 1 or -1 }
+end
+
+-- whether an offset lies in the far half (geometry.farHalf)
+function geometry.inHalf(half, offset)
+	return half ~= nil and (offset - half.at) * half.sign > 0
+end
+
+-- Signed offsets of the additional tracks (geometry.layout, geometry.layoutOffsets).
+function geometry.offsets(count, side, distance, gap)
+	return geometry.layoutOffsets(geometry.layout(count, side, distance, gap))
 end
 
 return geometry

@@ -34,6 +34,7 @@ local preview = {
 	count = 1,
 	side = shared.SIDE_RIGHT,
 	spacing = nil,
+	gap = 0,
 	reverse = false,
 	builder = shared.TRACK_BUILDER,
 	signature = nil,
@@ -80,7 +81,8 @@ end
 
 -- identifies a drawn proposal, to plan again only when the drag changed
 local function signatureOf(drawn)
-	return planner.signatureOf(drawn, preview.count, preview.side, preview.spacing, preview.reverse, preview.resName)
+	return planner.signatureOf(drawn, preview.count, preview.side, preview.spacing, preview.gap, preview.reverse,
+		preview.resName)
 end
 
 local previewDebounce = planner.newDebounce(planner.PLAN_EVERY, planner.CHEAP_PLAN_MS)
@@ -153,7 +155,8 @@ local function updatePreview(proposal)
 	end
 	-- all extra tracks in one proposal: an action takes only one proposal viewer
 	local proposals = {}
-	local distance = planner.parallelDistance(preview.resName, preview.spacing)
+	local layout, offsets, reverse = planner.bundleOf(preview.count, preview.side, preview.resName, preview.spacing,
+		preview.gap, preview.reverse)
 	local started = planner.clockMs()
 	-- the node configs the builder made for the drawn nodes, which ours copy (while
 	-- dragging the drawn nodes are not in the world yet)
@@ -165,8 +168,8 @@ local function updatePreview(proposal)
 			nodeConfigs[nc.entity] = nc.comp
 		end
 	end)
-	local planned, stats = planner.makeProposal(drawn, geometry.offsets(preview.count, preview.side, distance), nil, false,
-		{ reverse = preview.reverse, nodeConfigs = nodeConfigs, wireframe = preview.wireframe, overlay = proposal.proposal })
+	local planned, stats = planner.makeProposal(drawn, offsets, nil, false,
+		{ reverse = reverse, layout = layout, nodeConfigs = nodeConfigs, wireframe = preview.wireframe, overlay = proposal.proposal })
 	pins = nil
 	preview.wireframeEdges = preview.wireframe and stats.wireframe or nil
 	-- the cost decides whether the next changes are all planned; slow ones are logged
@@ -819,6 +822,20 @@ local function spacingOf(params, builder, resName)
 	return math.max(low, math.min(high, value))
 end
 
+-- the Central gap slider: its numbers, and its value (meters, 0 by default)
+local function gapNumbers()
+	local numbers = {}
+	for i = 0, shared.MAX_GAP / shared.SPACING_STEP do
+		numbers[#numbers + 1] = i * shared.SPACING_STEP
+	end
+	return numbers
+end
+
+local function gapOf(params)
+	local value = tonumber(params[shared.KEY_GAP]) or 0
+	return math.max(0, math.min(shared.MAX_GAP, value))
+end
+
 local function hasParam(params, key)
 	for __, p in ipairs(params) do
 		if p.key == key then
@@ -989,13 +1006,37 @@ local function makeParams(builder, resName)
 				return withExtras(params)
 			end,
 		},
+		{
+			group = "parallelTracks",
+			key = shared.KEY_GAP,
+			name = _("Central gap"),
+			tooltip = streets and _("Extra space between the two halves of the roads.")
+				or _("Extra space between the two halves of the tracks."),
+			numbers = gapNumbers(),
+			defaultIndex = 1,
+			resetOnCategoryChange = false,
+			resetOnMenuClose = false,
+			uiType = api.type["enum"].ScriptParamType.Slider,
+			yearFrom = 0,
+			yearTo = 0,
+			location = api.type["enum"].ScriptParamLocation.Toolbar,
+			stepValueFn = function(value, direction, precise)
+				local step = precise and shared.SPACING_STEP or 1
+				local newValue = math.floor((value + direction * step) / step + 0.5) * step
+				return math.max(0, math.min(shared.MAX_GAP, newValue))
+			end,
+			formatValueFn = function(value)
+				return string.format("%.1f m", value)
+			end,
+			checkEnabledFn = withExtras,
+		},
 	}
 	if streets then
 		result[#result + 1] = {
 			group = "parallelTracks",
 			key = shared.KEY_DIRECTION,
 			name = _("Direction"),
-			tooltip = _("Whether the additional roads run the same way as the drawn one, or against it (the other carriageway of a split highway)."),
+			tooltip = _("Whether the other half of the roads runs the same way as the drawn one, or against it (the other carriageway of a split highway)."),
 			values = { _("Same"), _("Opposite") },
 			defaultIndex = shared.DIRECTION_OPPOSITE,
 			resetOnCategoryChange = false,
@@ -1089,7 +1130,7 @@ function patch.install()
 			end
 		end
 		local count = 1
-		local side, spacing, reverse
+		local side, spacing, gap, reverse
 		if builder then
 			-- the builder's Wireframe on: its view of the network around the camera too, also
 			-- while not dragging (parallelism_overlay.lua)
@@ -1098,11 +1139,13 @@ function patch.install()
 			count = isDrawing(builder, params) and readCount(params) or 1
 			side = sideChoices(builder)[params[shared.KEY_SIDE] or 0] or shared.SIDE_RIGHT
 			spacing = spacingOf(params, builder, definition.resName)
+			gap = gapOf(params)
 			readSpacingFrom(params)
 			reverse = builder == shared.STREET_BUILDER and params[shared.KEY_DIRECTION] == shared.DIRECTION_OPPOSITE
 			-- the game script runs on another lua state, this event is the way across
 			api.gui.fireGuiScriptEvent(shared.EVENT_ID, shared.EVENT_SET_PARAMS, {
-				builder = builder, count = count, side = side, spacing = spacing, reverse = reverse, resName = definition.resName,
+				builder = builder, count = count, side = side, spacing = spacing, gap = gap, reverse = reverse,
+				resName = definition.resName,
 			})
 		end
 
@@ -1116,7 +1159,7 @@ function patch.install()
 			paramRefs = { select(6, ...), select(3, ...) }
 			showSpacingFrom()
 			if preview.builder ~= builder or preview.count ~= count or preview.side ~= side or preview.spacing ~= spacing
-				or preview.reverse ~= reverse or preview.resName ~= definition.resName then
+				or preview.gap ~= gap or preview.reverse ~= reverse or preview.resName ~= definition.resName then
 				if shared.LOG_PLANS then
 					shared.log("menu spacing param = " .. tostring(params[shared.KEY_SPACING]))
 				end
@@ -1124,6 +1167,7 @@ function patch.install()
 				preview.count = count
 				preview.side = side
 				preview.spacing = spacing
+				preview.gap = gap
 				preview.reverse = reverse
 				preview.resName = definition.resName
 				clearPreview()
