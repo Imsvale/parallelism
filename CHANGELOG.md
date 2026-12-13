@@ -5,6 +5,10 @@ entry is also the changelog text for the mod.io upload.
 
 ## Unreleased
 
+- None
+
+## 1.2.0 (revision 5), 2026-12-13
+
 - New setting: Central gap. Extra space between the two halves of the bundle, e.g. two double tracks with room between them.
 - Roads with Direction: Opposite now run half and half: the drawn road's half one way, the other half the other way (before, all the extra roads ran against the drawn one). With an uneven count, Side decides which half gets the extra road.
 
