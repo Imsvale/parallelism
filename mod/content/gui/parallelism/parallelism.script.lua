@@ -45,6 +45,8 @@ local current = {
 	count = 1,
 	side = shared.SIDE_RIGHT,
 	spacing = nil,
+	-- the central gap, meters on top of the spacing
+	gap = 0,
 	reverse = false,
 	-- the builder the values are for: shared.TRACK_BUILDER or shared.STREET_BUILDER
 	builder = shared.TRACK_BUILDER,
@@ -422,7 +424,8 @@ local function checkPlayerProposal(param)
 	if #drawn == 0 then
 		return nil
 	end
-	local signature = planner.signatureOf(drawn, current.count, current.side, current.spacing, current.reverse, current.resName)
+	local signature = planner.signatureOf(drawn, current.count, current.side, current.spacing, current.gap, current.reverse,
+		current.resName)
 	local verdict = verdicts[signature]
 	-- the game judged the preview of this very drag and would not build it: refuse the
 	-- drag rather than build part of it (the verdict arrives a little after the preview).
@@ -461,15 +464,16 @@ local function checkPlayerProposal(param)
 	for __, d in ipairs(drawn) do
 		d.template = current.resName
 	end
-	local distance = planner.parallelDistance(current.resName, current.spacing)
+	local layout, offsets, reverse = planner.bundleOf(current.count, current.side, current.resName, current.spacing,
+		current.gap, current.reverse)
 	-- Only the verdict is needed here, not the game objects of a proposal; but where the
 	-- game is asked for its verdict below (crossings, none from the preview yet), it needs
 	-- them. A drag that crossed at its last position likely does at this one: planned in
 	-- full right away, not once for the check and again for the game (twice the time on
 	-- the drags that take the longest, and the builder waits for this answer).
 	local full = verdict == nil and lastCheck.crossings
-	local fullPlanned, stats = planner.makeProposal(drawn, geometry.offsets(current.count, current.side, distance), nil,
-		not full and shared.PERF_MEASURES, { reverse = current.reverse, overlay = param[1].proposal })
+	local fullPlanned, stats = planner.makeProposal(drawn, offsets, nil, not full and shared.PERF_MEASURES,
+		{ reverse = reverse, layout = layout, overlay = param[1].proposal })
 	if started then
 		local took = planner.clockMs() - started
 		perf.planned = perf.planned + 1
@@ -532,8 +536,8 @@ local function checkPlayerProposal(param)
 	-- each leaves a large native object behind)
 	if result == nil and verdict == nil and (stats.crossings + stats.anchored) > 0 then
 		local ok, err = pcall(function()
-			local planned = fullPlanned or planner.makeProposal(drawn, geometry.offsets(current.count, current.side, distance), nil, false,
-				{ reverse = current.reverse, overlay = param[1].proposal })
+			local planned = fullPlanned or planner.makeProposal(drawn, offsets, nil, false,
+				{ reverse = reverse, layout = layout, overlay = param[1].proposal })
 			if planned then
 				-- judged together with the builder's part: it was planned against it
 				planned = planner.joinWithBuilder(param[1].proposal, planned, current.resName)
@@ -601,8 +605,8 @@ local function checkPlayerProposal(param)
 	end
 	if result == nil and JUDGE_TOGETHER and (stats.crossings + stats.anchored) > 0 then
 		local ok, err = pcall(function()
-			local planned = planner.makeProposal(drawn, geometry.offsets(current.count, current.side, distance), nil, false,
-				{ reverse = current.reverse, edgeIdBase = -300000 })
+			local planned = planner.makeProposal(drawn, offsets, nil, false,
+				{ reverse = reverse, layout = layout, edgeIdBase = -300000 })
 			if planned then
 				local verdictNow = judgeTogether(param[1], planned)
 				shared.log("judged together: " .. verdictNow)
@@ -1021,7 +1025,9 @@ local function runJob(job)
 	local ok, err = pcall(function()
 		local comp = planner.getEdgeComp(job.drawn[1].entity)
 		job.distance = planner.parallelDistance(comp.roadTemplate, job.spacing)
-		job.offsets = geometry.offsets(job.count, job.side, job.distance)
+		-- (job.reverse becomes the half that runs the other way)
+		local __
+		__, job.offsets, job.reverse = planner.bundleOf(job.count, job.side, comp.roadTemplate, job.spacing, job.gap, job.reverse)
 		local perChunk = parallelsPerChunk(job)
 		if perChunk < #job.offsets then
 			buildInChunks(job, perChunk)
@@ -1050,7 +1056,7 @@ local function onPlayerBuild(param)
 		return
 	end
 
-	local job = { drawn = drawn, count = current.count, side = current.side, spacing = current.spacing,
+	local job = { drawn = drawn, count = current.count, side = current.side, spacing = current.spacing, gap = current.gap,
 		reverse = current.reverse, builder = current.builder, frames = 0 }
 	if planner.isApplied(drawn) then
 		shared.log("  player build already in the world")
@@ -1104,15 +1110,18 @@ return {
 			current.resName = param.resName
 			local builder = param.builder or shared.TRACK_BUILDER
 			local reverse = param.reverse or false
+			local gap = param.gap or 0
 			if param.count ~= current.count or param.side ~= current.side or param.spacing ~= current.spacing
-				or reverse ~= current.reverse or builder ~= current.builder then
+				or gap ~= current.gap or reverse ~= current.reverse or builder ~= current.builder then
 				current.count = param.count
 				current.side = param.side
 				current.spacing = param.spacing
+				current.gap = gap
 				current.reverse = reverse
 				current.builder = builder
 				shared.log("params: " .. builder .. ", count = " .. tostring(current.count) .. ", side = " .. tostring(current.side)
-					.. ", spacing = " .. tostring(current.spacing) .. ", reverse = " .. tostring(current.reverse))
+					.. ", spacing = " .. tostring(current.spacing) .. ", gap = " .. tostring(current.gap) .. ", reverse = "
+					.. tostring(current.reverse))
 			end
 		elseif name == shared.EVENT_PREVIEW_VERDICT then
 			if param.critical ~= previewVerdict.critical then

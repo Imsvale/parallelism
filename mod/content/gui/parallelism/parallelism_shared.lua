@@ -22,8 +22,12 @@ local shared = {
 	KEY_SPACING_FROM = "parallelismSpacingFrom",
 	SPACING_FROM_EDGE = 1,
 	SPACING_FROM_CENTER = 2,
-	-- roads only: whether the extra roads run the same way as the drawn one or against
-	-- it (the other carriageway of a split highway)
+	-- the central gap: meters more between the two halves of the bundle (the extra one of
+	-- an uneven count on the Side's side), on top of the spacing
+	KEY_GAP = "parallelismGap",
+	-- roads only: whether the extra roads run the same way as the drawn one, or the half
+	-- of the bundle the drawn one is not in against it (the other carriageway of a split
+	-- highway)
 	KEY_DIRECTION = "parallelismDirection",
 	DIRECTION_SAME = 1,
 	DIRECTION_OPPOSITE = 2,
@@ -47,6 +51,7 @@ local shared = {
 	SPACING_STEP = config.SPACING_STEP,
 	BUILD_CHUNK_LENGTH = config.BUILD_CHUNK_LENGTH,
 	MAX_SPACING = config.MAX_SPACING,
+	MAX_GAP = config.MAX_GAP,
 	-- Roads side by side: the road builder snaps a second road a road width plus this
 	-- much away (measured 2026-10-01: 20 m between two 16 m one-way roads). The default
 	-- of the Spacing slider for roads, which is the gap between them.

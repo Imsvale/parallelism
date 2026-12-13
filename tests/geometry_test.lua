@@ -346,5 +346,91 @@ do
 	check("withinDistance agrees with distanceToEdge", disagreements == 0, string.format("%d of %d differ", disagreements, tested))
 end
 
+-- the bundle's layout: without a central gap the offsets as before it, and with one
+do
+	local function same(a, b)
+		if #a ~= #b then
+			return false
+		end
+		for i = 1, #a do
+			if math.abs(a[i] - b[i]) > 1e-9 then
+				return false
+			end
+		end
+		return true
+	end
+	local function list(t)
+		local parts = {}
+		for i, x in ipairs(t) do
+			parts[i] = string.format("%g", x)
+		end
+		return "{" .. table.concat(parts, ", ") .. "}"
+	end
+	-- (the offsets before the layout, for the comparison)
+	local function oldOffsets(count, side, distance)
+		local result = {}
+		if side == 2 or side == 3 then
+			local right = side == 3 and math.floor(count / 2) or count - 1 - math.floor(count / 2)
+			for i = 1, right do
+				result[#result + 1] = i * distance
+			end
+			for i = 1, count - 1 - right do
+				result[#result + 1] = -i * distance
+			end
+			table.sort(result, function(a, b)
+				if math.abs(a) ~= math.abs(b) then
+					return math.abs(a) < math.abs(b)
+				end
+				return a > b
+			end)
+		else
+			for i = 1, count - 1 do
+				result[#result + 1] = (side == 1 and -1 or 1) * i * distance
+			end
+		end
+		return result
+	end
+	local unchanged = true
+	for count = 1, 9 do
+		for side = 1, 4 do
+			if not same(geometry.offsets(count, side, 5, 0), oldOffsets(count, side, 5)) then
+				unchanged = false
+				print("  differs: count " .. count .. ", side " .. side .. ": " .. list(geometry.offsets(count, side, 5, 0)))
+			end
+		end
+	end
+	check("layout without a gap: offsets as before", unchanged)
+	-- 4 tracks 5 m apart, 10 m gap: 0 5 | 20 25
+	check("gap, right: drawn leftmost", same(geometry.offsets(4, 4, 5, 10), { 5, 20, 25 }), list(geometry.offsets(4, 4, 5, 10)))
+	check("gap, left: drawn rightmost", same(geometry.offsets(4, 1, 5, 10), { -5, -20, -25 }), list(geometry.offsets(4, 1, 5, 10)))
+	check("gap, center-left: gap left of the drawn track", same(geometry.offsets(4, 2, 5, 10), { 5, -15, -20 }),
+		list(geometry.offsets(4, 2, 5, 10)))
+	check("gap, center-right: gap right of the drawn track", same(geometry.offsets(4, 3, 5, 10), { -5, 15, 20 }),
+		list(geometry.offsets(4, 3, 5, 10)))
+	-- odd counts: the extra one in the Side's half (left: 0 5 10 | 25 30)
+	check("gap, 5 left: three left of the gap", same(geometry.offsets(5, 1, 5, 10), { -5, -20, -25, -30 }),
+		list(geometry.offsets(5, 1, 5, 10)))
+	check("gap, 5 center-left: next to the gap, in the left half", same(geometry.offsets(5, 2, 5, 10), { -5, -10, 15, 20 }),
+		list(geometry.offsets(5, 2, 5, 10)))
+	-- the far half: roads against the drawn one
+	local function far(count, side)
+		local layout = geometry.layout(count, side, 5, 10)
+		local half = geometry.farHalf(layout)
+		local result = {}
+		for __, o in ipairs(geometry.layoutOffsets(layout)) do
+			if geometry.inHalf(half, o) then
+				result[#result + 1] = o
+			end
+		end
+		table.sort(result)
+		return result
+	end
+	check("far half, 4 left: the two leftmost", same(far(4, 1), { -25, -20 }), list(far(4, 1)))
+	check("far half, 3 left: the extra one there", same(far(3, 1), { -20, -15 }), list(far(3, 1)))
+	check("far half, 2 right: the other one", same(far(2, 4), { 15 }), list(far(2, 4)))
+	check("far half, 4 center-right: across the gap", same(far(4, 3), { 15, 20 }), list(far(4, 3)))
+	check("far half, 1: none", geometry.farHalf(geometry.layout(1, 4, 5, 10)) == nil)
+end
+
 print(failures == 0 and "all passed" or (failures .. " failed"))
 os.exit(failures == 0 and 0 or 1)

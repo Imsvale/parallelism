@@ -11,6 +11,9 @@ return {
 	-- The Spacing slider: up to this many meters between neighboring tracks or roads
 	-- (edge to edge), in steps of this many meters (the slider's fine steps).
 	MAX_SPACING = 20,
+	-- The Central gap slider: up to this many meters more between the two halves of the
+	-- bundle, in the same steps.
+	MAX_GAP = 50,
 
 	-- Track bundles with more track than this (meters, all parallels together) are built
 	-- in chunks of whole parallels: the game's time for one track build grows steeply with
